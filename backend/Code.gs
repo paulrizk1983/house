@@ -41,8 +41,11 @@ function doPost(e) {
 
 const ACTIONS = {
   addExpense(p, user) {
+    // A phone that lost the reply resends the same save: answer it without adding a second row
+    const id = newId_('e', p.client_id, 8);
+    if (exists_('Expenses', id)) return {id, repeat: true};
     const row = cleanExpense_(p);
-    row.id = 'e' + Utilities.getUuid().slice(0, 8);
+    row.id = id;
     row.created_by = user;
     row.created_at = new Date().toISOString();
     append_('Expenses', row);
@@ -53,13 +56,14 @@ const ACTIONS = {
     delete row.created_by; delete row.created_at;
     updateById_('Expenses', p.id, row);
   },
-  deleteExpense(p) { deleteById_('Expenses', p.id); },
+  deleteExpense(p) { if (exists_('Expenses', p.id)) deleteById_('Expenses', p.id); }, // already gone = done
   addPayment(p, user) {
     // A settle-up: "from" pays "to". It moves the balance but is not spending.
     const amount = round_(p.amount);
     if (!(amount > 0)) throw new Error('Enter an amount above zero.');
     const date = p.date || today_();
-    const id = 'p' + Utilities.getUuid().slice(0, 8);
+    const id = newId_('p', p.client_id, 8);
+    if (exists_('Expenses', id)) return {id, repeat: true};
     append_('Expenses', {
       id, date, month: date.slice(0, 7), title: p.title || ('Payment ' + p.from + ' → ' + p.to),
       amount, category_id: '', paid_by: p.from,
@@ -69,11 +73,12 @@ const ACTIONS = {
     return {id};
   },
   addCategory(p) {
+    const id = newId_('c', p.client_id, 6);
+    if (exists_('Categories', id)) return {id, repeat: true};
     const name = String(p.name || '').trim();
     if (!name) throw new Error('Give the category a name.');
     const cats = read_('Categories');
     if (cats.some((c) => c.name.toLowerCase() === name.toLowerCase() && !c.archived)) throw new Error('A category with that name already exists.');
-    const id = 'c' + Utilities.getUuid().slice(0, 6);
     append_('Categories', {id, name, emoji: p.emoji || '🏷️', color: p.color || '#8A8F98', sort: cats.length + 1, archived: false});
     return {id};
   },
@@ -91,7 +96,8 @@ const ACTIONS = {
   addRule(p) {
     const match = String(p.match || '').trim();
     if (!match || !p.category_id) throw new Error('A rule needs a word to match and a category.');
-    const id = 'r' + Utilities.getUuid().slice(0, 6);
+    const id = newId_('r', p.client_id, 6);
+    if (exists_('Rules', id)) return {id, repeat: true};
     append_('Rules', {id, match, category_id: p.category_id, created_at: new Date().toISOString()});
     const n = p.apply ? applyRule_(match, p.category_id) : 0;
     return {id, changed: n};
@@ -260,6 +266,17 @@ function cleanExpense_(p) {
     date, month: p.month || date.slice(0, 7), title: String(p.title).trim(), amount, category_id: p.category_id,
     paid_by: p.paid_by, grace_share: gs, paul_share: ps, type: 'expense', note: p.note || '', sub: String(p.sub || '').trim(),
   };
+}
+
+// The app sends its own id for each new item, so a resent save is recognised
+function newId_(prefix, clientId, len) {
+  const c = String(clientId || '');
+  return /^[a-z0-9]{6,40}$/.test(c) ? prefix + c : prefix + Utilities.getUuid().slice(0, len);
+}
+function exists_(name, id) {
+  const sh = sheet_(name);
+  if (sh.getLastRow() < 2) return false;
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().some((r) => String(r[0]) === String(id));
 }
 
 function round_(v) { return Math.round((Number(v) || 0) * 100) / 100; }

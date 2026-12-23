@@ -67,7 +67,13 @@
   // Local stand-in for the Google script, used for testing (config api: "mock").
   // Apply one change to a copy of the data. Same rules as the Google script.
   function applyAction(db, action, p, user) {
-    const id = () => p._tmp || Math.random().toString(36).slice(2, 10), info = {};
+    const id = () => p._tmp || p.client_id || Math.random().toString(36).slice(2, 10), info = {};
+    if (p.client_id && NEW_ID[action]) { // a resent save: don't add it twice (same rule as the Google script)
+      const pre = {addExpense: 'e', addPayment: 'p', addCategory: 'c', addRule: 'r'}[action] + p.client_id;
+      const list = action === 'addCategory' ? db.categories : action === 'addRule' ? db.rules : db.expenses;
+      if (list.some((x) => x.id === pre)) return {id: pre, repeat: true};
+      p = {...p, _tmp: pre};
+    }
       const ex = (i) => { const e = db.expenses.find((x) => x.id === i); if (!e) throw new Error('Item not found.'); return e; };
       if (action === 'addExpense') db.expenses.push({...(({_tmp, ...q}) => q)(p), id: p._tmp || 'e' + id(), type: 'expense', month: p.date.slice(0, 7), created_by: user, created_at: new Date().toISOString()});
       else if (action === 'updateExpense') { const {_tmp, ...q} = p; Object.assign(ex(p.id), {...q, month: p.date.slice(0, 7)}); }
@@ -103,6 +109,7 @@
       await this.init();
       if (action === 'changePin') CFG.mockPin = p.pin;
       const info = applyAction(this.db, action, p, user);
+      if (window.__dropNextReply) { window.__dropNextReply = false; this.save(); throw new TypeError('Load failed'); } // test mode: saved, but the reply is lost
       this.save();
       await new Promise((r) => setTimeout(r, 250));
       return {ok: true, ...JSON.parse(JSON.stringify(this.db)), info};
@@ -1087,7 +1094,9 @@
     while (Q.jobs.length) {
       const job = Q.jobs[0];
       try {
-        const r = await api.post(job.action, mapIds(job.payload));
+        const body = mapIds(job.payload);
+        if (job.payload._tmp) body.client_id = job.payload._tmp.slice(3); // lets the Sheet spot a resent save
+        const r = await api.post(job.action, body);
         if (job.payload._tmp && r.info && r.info.id) { Q.map[job.payload._tmp] = r.info.id; LS.set('idmap', Q.map); }
         Q.jobs.shift(); LS.set('queue', Q.jobs); last = r;
       } catch (x) {
