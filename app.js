@@ -26,8 +26,8 @@
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const r2 = (v) => Math.round((+v || 0) * 100) / 100;
-  // Shown as whole dollars, no decimals or commas. Exact cents stay in the data and in the entry forms.
-  const money = (v) => { const a = Math.round(Math.abs(r2(v))); return (r2(v) < 0 && a ? '−' : '') + '$' + a; };
+  // Shown as whole dollars with thousands commas, no decimals. Exact cents stay in the data and in the entry forms.
+  const money = (v) => { const a = Math.round(Math.abs(r2(v))); return (r2(v) < 0 && a ? '−' : '') + '$' + a.toLocaleString('en-US'); };
   const moneyAbs = (v) => money(Math.abs(v)); // sign written by the caller
   const MN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const mLong = (m) => MN[+m.slice(5) - 1] + ' ' + m.slice(0, 4);
@@ -594,7 +594,7 @@
         <button data-act="refresh"><span class="grow">Refresh now</span></button>
         <button data-act="logout"><span class="grow" style="color:var(--bad)">Sign out of this phone</span></button>
       </div>
-      <div class="sync">Version 13 · ${S.data.expenses.length} records · ${CFG.api === 'mock' ? 'test mode' : 'synced with your Google Sheet'}</div>`;
+      <div class="sync">Version 14 · ${S.data.expenses.length} records · ${CFG.api === 'mock' ? 'test mode' : 'synced with your Google Sheet'}</div>`;
   }
 
   function renderLogin() {
