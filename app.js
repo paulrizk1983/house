@@ -401,7 +401,8 @@
     // category matrix
     const catTotals = {};
     full.forEach((m) => Object.entries(D.byMonth[m].cats).forEach(([cid, v]) => { catTotals[cid] = (catTotals[cid] || 0) + v.total; }));
-    const order = Object.keys(catTotals).sort((a, b) => catTotals[b] - catTotals[a]);
+    const catAvg = (cid) => catTotals[cid] / (full.length || 1);
+    const order = Object.keys(catTotals).sort((a, b) => catAvg(b) - catAvg(a)); // highest monthly average first
     const maxCell = Math.max(1, ...order.flatMap((cid) => months.map((m) => (D.byMonth[m].cats[cid] || {}).total || 0)));
     // top places
     const places = {};
@@ -426,18 +427,13 @@
         </div>
       </section>
       <section class="card">
-        <h2>Running balance</h2>
-        <p class="sub">Above the line, Grace owes Paul. Below it, Paul owes Grace.</p>
-        ${balanceChart(D.months.filter((m) => D.byMonth[m].count || D.byMonth[m].payments || m === S.month).slice(-6))}
-      </section>
-      <section class="card">
         <h2>Categories over time</h2>
-        <p class="sub">Darker means more spent. Tap a cell to see those expenses.</p>
-        <div class="heat"><table><thead><tr><th></th>${months.map((m) => `<th>${mShort(m)}</th>`).join('')}<th>Avg</th></tr></thead><tbody>
-          ${order.map((cid) => { const c = cat(cid); return `<tr><td class="cat">${c.emoji} ${esc(c.name)}</td>${months.map((m) => {
+        <p class="sub">Highest monthly average first. Darker means more spent. Tap a cell to see those expenses.</p>
+        <div class="heat"><table><thead><tr><th class="cat">Category</th><th class="avg">Avg</th>${months.map((m) => `<th>${mShort(m)}</th>`).join('')}</tr></thead><tbody>
+          ${order.map((cid) => { const c = cat(cid); return `<tr><td class="cat">${c.emoji} ${esc(c.name)}</td><td class="avg num">${moneyShort(catAvg(cid))}</td>${months.map((m) => {
             const v = (D.byMonth[m].cats[cid] || {}).total || 0;
-            return `<td class="cell num" data-act="cat" data-cat="${esc(cid)}" data-m="${m}" style="background:${v ? tint(c.color, .1 + .75 * Math.sqrt(v / maxCell)) : 'var(--sunk)'};${v / maxCell > .45 ? 'color:#fff;' : ''}">${v ? moneyShort(v) : '·'}</td>`;
-          }).join('')}<td class="num" style="color:var(--muted)">${moneyShort(catTotals[cid] / (full.length || 1))}</td></tr>`; }).join('')}
+            return `<td class="cell num" data-act="cat" data-cat="${esc(cid)}" data-m="${m}" style="background:${v ? tint(c.color, .1 + .75 * Math.sqrt(v / maxCell)) : 'var(--sunk)'};${v / maxCell > .6 ? 'color:#fff;' : ''}">${v ? moneyShort(v) : '·'}</td>`;
+          }).join('')}</tr>`; }).join('')}
         </tbody></table></div>
       </section>
       <section class="card">
@@ -449,6 +445,11 @@
         <h2>Where you go most</h2>
         <p class="sub">Same name, added up for ${MN[+S.month.slice(5) - 1]}.</p>
         <ul class="rows">${topPlaces.map((p) => { const c = cat(p.cid); return `<li><div class="crow"><span class="ico" style="background:${tint(c.color, .16)}">${c.emoji}</span><span style="min-width:0"><div class="name">${esc(p.title)}</div><div class="pc">${p.n} time${p.n > 1 ? 's' : ''}</div></span><span class="right"><div class="v num">${money(p.total)}</div></span></div></li>`; }).join('')}</ul>
+      </section>
+      <section class="card">
+        <h2>Running balance</h2>
+        <p class="sub">Above the line, Grace owes Paul. Below it, Paul owes Grace.</p>
+        ${balanceChart(D.months.filter((m) => D.byMonth[m].count || D.byMonth[m].payments || m === S.month).slice(-6))}
       </section>`;
   }
 

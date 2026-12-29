@@ -323,3 +323,13 @@ button.cash-l:active { background: var(--sunk); }
 .cmp td.tapcell { cursor: pointer; text-decoration: underline dotted var(--line); text-underline-offset: 4px; }
 .cmp td.tapcell:active { background: var(--sunk); }
 .newcat { background: var(--surface) !important; border: 1px dashed var(--cedar) !important; color: var(--cedar) !important; font-weight: 600; }
+
+/* categories over time: category and average stay put while the months scroll */
+.heat { margin: 0 -18px 0 0; padding: 0 18px 0 0; }
+.heat table { border-spacing: 0; }
+.heat th, .heat td { border: 1.5px solid transparent; background-clip: padding-box; }
+.heat .cat, .heat .avg { position: sticky; z-index: 1; background: var(--surface); background-clip: border-box; border-radius: 0; }
+.heat .cat { left: 0; width: 124px; min-width: 124px; max-width: 124px; padding-left: 0; }
+.heat td.cat { white-space: normal; line-height: 1.25; }
+.heat .avg { left: 124px; min-width: 56px; box-shadow: 6px 0 6px -6px rgba(0, 0, 0, .25); }
+.heat td.avg { font-weight: 600; }
