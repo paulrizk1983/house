@@ -26,9 +26,9 @@
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const r2 = (v) => Math.round((+v || 0) * 100) / 100;
-  const money = (v, cents) => {
+  const money = (v) => { // always to the cent, never rounded to the dollar
     const n = r2(v), neg = n < 0, a = Math.abs(n);
-    const s = a.toLocaleString('en-US', {minimumFractionDigits: cents || a % 1 ? 2 : 0, maximumFractionDigits: 2});
+    const s = a.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
     return (neg ? '−' : '') + '$' + s;
   };
   const moneyAbs = (v) => money(Math.abs(v)); // exact amount, sign written by the caller
@@ -348,7 +348,7 @@
     let delta = '';
     if (prev && prev.total > 0) {
       const d = (b.total - prev.total) / prev.total * 100;
-      delta = `<div class="delta"><b class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(0)}%</b> vs ${MN[+D.months[i - 1].slice(5) - 1]} (${money(prev.total)}) · ${b.count} expenses</div>`;
+      delta = `<div class="delta"><b class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(1)}%</b> vs ${MN[+D.months[i - 1].slice(5) - 1]} (${money(prev.total)}) · ${b.count} expenses</div>`;
     } else delta = `<div class="delta">${b.count} expenses</div>`;
     const total = r2(b.total), whole = Math.floor(total), cents = Math.round((total - whole) * 100);
     return `
@@ -356,7 +356,7 @@
       ${modeSeg()}
       <section class="hero">
         <div class="cap">Spent in ${MN[+m.slice(5) - 1]}</div>
-        <div class="big num">$${whole.toLocaleString('en-US')}${cents ? `<small>.${pad(cents)}</small>` : ''}</div>
+        <div class="big num">$${whole.toLocaleString('en-US')}<small>.${pad(cents)}</small></div>
         ${delta}
       </section>
       ${budgetCard()}
@@ -368,7 +368,7 @@
           return `<li><button class="crow" data-act="cat" data-cat="${esc(cid)}">
             <span class="ico" style="background:${tint(c.color, .16)}">${c.emoji}</span>
             <span style="min-width:0"><div class="name">${esc(c.name)}</div><div class="bar"><i style="width:${(v.total / rows[0][1].total * 100).toFixed(1)}%;background:${c.color}"></i></div></span>
-            <span class="right"><div class="v num">${money(v.total)}</div><div class="pc num">${(v.total / b.total * 100).toFixed(0)}%</div></span>
+            <span class="right"><div class="v num">${money(v.total)}</div><div class="pc num">${(v.total / b.total * 100).toFixed(1)}%</div></span>
           </button></li>`;
         }).join('')}</ul>${rows.length > 8 ? `<button class="morecats" data-act="more" data-v="allHome">${S.allHome ? 'Show fewer' : `Show all ${rows.length} categories`}</button>` : ''}` : `<div class="empty"><b>Nothing logged yet</b>Tap + to add the first expense of ${MN[+m.slice(5) - 1]}.</div>`}
       </section>
@@ -546,7 +546,7 @@
     if (view === 'month') return `${top(monthNav())}
       <section class="card">
         <h2>Biggest expenses</h2>
-        <p class="sub">${big.length ? `These ${big.length} make up ${(bigSum / b.total * 100).toFixed(0)}% of ${mName}.` : `Nothing logged in ${mName} yet.`}</p>
+        <p class="sub">${big.length ? `These ${big.length} make up ${(bigSum / b.total * 100).toFixed(1)}% of ${mName}.` : `Nothing logged in ${mName} yet.`}</p>
         <div class="flat">${big.map(xrow).join('')}</div>
       </section>
       ${topPlaces.length ? `<section class="card">
@@ -559,7 +559,7 @@
     return `${top('<h1>Insights</h1>')}
       <section class="card">
         <h2>Monthly spend</h2>
-        <div class="figs"><div><b class="num">${money(b.total)}</b><span>${mName}${avg ? `, <i style="color:var(${diff > 0 ? '--bad' : '--good'})">${Math.abs(diff).toFixed(0)}% ${diff > 0 ? 'above' : 'below'} average</i>` : ''}</span></div>
+        <div class="figs"><div><b class="num">${money(b.total)}</b><span>${mName}${avg ? `, <i style="color:var(${diff > 0 ? '--bad' : '--good'})">${Math.abs(diff).toFixed(1)}% ${diff > 0 ? 'above' : 'below'} average</i>` : ''}</span></div>
           <div><b class="num">${money(avg)}</b><span>Average month</span></div></div>
         ${trendChart(months)}
         <div class="legend" style="margin:8px 0 0"><span><i class="dot Grace"></i>Grace’s share</span><span><i class="dot Paul"></i>Paul’s share</span></div>
@@ -597,7 +597,7 @@
         <button data-act="refresh"><span class="grow">Refresh now</span></button>
         <button data-act="logout"><span class="grow" style="color:var(--bad)">Sign out of this phone</span></button>
       </div>
-      <div class="sync">${S.data.expenses.length} records · ${CFG.api === 'mock' ? 'test mode' : 'synced with your Google Sheet'}</div>`;
+      <div class="sync">Version 12 · ${S.data.expenses.length} records · ${CFG.api === 'mock' ? 'test mode' : 'synced with your Google Sheet'}</div>`;
   }
 
   function renderLogin() {
