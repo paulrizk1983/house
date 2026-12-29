@@ -515,46 +515,58 @@
       const k = e.title.trim().toLowerCase();
       (places[k] = places[k] || {title: e.title.trim(), total: 0, n: 0, cid: e.category_id}).total += e.amount; places[k].n++;
     });
-    const topPlaces = Object.values(places).sort((a, b) => b.total - a.total).slice(0, 6);
+    const topPlaces = Object.values(places).filter((p) => p.n > 1).sort((a, b) => b.total - a.total).slice(0, 5);
     const b = D.byMonth[S.month];
     const big = S.data.expenses.filter((e) => e.type !== 'payment' && (e.month || e.date.slice(0, 7)) === S.month).sort((a, c) => c.amount - a.amount).slice(0, 5);
     const bigSum = big.reduce((s, e) => s + e.amount, 0);
-    return `
-      <div class="top">${monthNav()}${meBtn()}</div>
-      <section class="card">
-        <h2>Monthly spend</h2>
-        <p class="sub">Each bar is split by whose cost it was. Tap a month to switch.</p>
-        <div class="legend"><span><i class="dot Grace"></i>Grace</span><span><i class="dot Paul"></i>Paul</span></div>
-        ${trendChart(months)}
-        <div class="stat-grid" style="margin-top:12px">
-          <div class="stat"><div class="k">Average month</div><div class="v num">${money(Math.round(avg))}</div></div>
-          <div class="stat"><div class="k">${mShort(S.month)} vs average</div><div class="v num" style="color:${b.total > avg ? 'var(--bad)' : 'var(--good)'}">${avg ? (b.total >= avg ? '+' : '−') + Math.abs((b.total - avg) / avg * 100).toFixed(0) + '%' : '—'}</div></div>
-        </div>
-      </section>
-      ${budgetCard()}
+    const view = S.itab || 'trends', mName = MN[+S.month.slice(5) - 1];
+    const seg = `<div class="seg" style="margin-bottom:18px" role="tablist">${[['trends', 'Trends'], ['cats', 'Categories'], ['month', 'Month']].map(([v, t]) => `<button role="tab" aria-selected="${view === v}" data-act="itab" data-v="${v}" class="${view === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+    const top = (left) => `<div class="top">${left}${meBtn()}</div>${seg}`;
+
+    if (view === 'cats') {
+      const TOP = 10, shown = S.allCats ? order : order.slice(0, TOP);
+      return `${top('<h1>Insights</h1>')}
       <section class="card">
         <h2>Categories over time</h2>
-        <p class="sub">Highest monthly average first. Darker means more spent. Tap a cell to see those expenses.</p>
-        <div class="heat"><table><thead><tr><th class="cat">Category</th><th class="avg">Avg</th>${months.map((m) => `<th>${mShort(m)}</th>`).join('')}</tr></thead><tbody>
-          ${order.map((cid) => { const c = cat(cid); return `<tr><td class="cat">${c.emoji} ${esc(c.name)}</td><td class="avg num">${moneyShort(catAvg(cid))}</td>${months.map((m) => {
-            const v = (D.byMonth[m].cats[cid] || {}).total || 0;
-            return `<td class="cell num" data-act="cat" data-cat="${esc(cid)}" data-m="${m}" style="background:${v ? tint(c.color, .1 + .75 * Math.sqrt(v / maxCell)) : 'var(--sunk)'};${v / maxCell > .6 ? 'color:#fff;' : ''}">${v ? moneyShort(v) : '·'}</td>`;
-          }).join('')}</tr>`; }).join('')}
+        <p class="sub">Highest monthly average first. Tap an amount to see its expenses.</p>
+        <div class="heat"><table><thead><tr><th class="cat"></th><th class="avg">Average</th>${months.map((m) => `<th>${mShort(m)}</th>`).join('')}</tr></thead><tbody>
+          ${shown.map((cid) => `<tr><td class="cat"><span>${esc(cat(cid).name)}</span></td><td class="avg num">${moneyShort(catAvg(cid))}</td>${months.map((m) => {
+            const v = (D.byMonth[m].cats[cid] || {}).total || 0, f = Math.sqrt(v / maxCell);
+            return v ? `<td class="cell num" data-act="cat" data-cat="${esc(cid)}" data-m="${m}" style="--f:${Math.round(6 + 56 * f)}%">${moneyShort(v)}</td>` : '<td class="none">–</td>';
+          }).join('')}</tr>`).join('')}
         </tbody></table></div>
-      </section>
+        ${order.length > TOP ? `<button class="morecats" data-act="allcats">${S.allCats ? 'Show the top ' + TOP : `Show all ${order.length} categories`}</button>` : ''}
+      </section>`;
+    }
+
+    if (view === 'month') return `${top(monthNav())}
       <section class="card">
-        <h2>Biggest items in ${MN[+S.month.slice(5) - 1]}</h2>
-        <p class="sub">The top ${big.length} make up ${b.total ? (bigSum / b.total * 100).toFixed(0) : 0}% of the month.</p>
-        <div class="group" style="box-shadow:none;border:1px solid var(--line)">${big.map(xrow).join('') || '<div class="empty">Nothing yet.</div>'}</div>
+        <h2>Biggest expenses</h2>
+        <p class="sub">${big.length ? `These ${big.length} make up ${(bigSum / b.total * 100).toFixed(0)}% of ${mName}.` : `Nothing logged in ${mName} yet.`}</p>
+        <div class="flat">${big.map(xrow).join('')}</div>
       </section>
+      ${topPlaces.length ? `<section class="card">
+        <h2>Repeat spending</h2>
+        <p class="sub">Names that came up more than once, added up.</p>
+        <ul class="plain">${topPlaces.map((p) => `<li><span>${esc(p.title)}<small>${p.n} times</small></span><b class="num">${money(p.total)}</b></li>`).join('')}</ul>
+      </section>` : ''}`;
+
+    const bd = budgetData(S.month), diff = avg ? (b.total - avg) / avg * 100 : 0;
+    return `${top('<h1>Insights</h1>')}
       <section class="card">
-        <h2>Where you go most</h2>
-        <p class="sub">Same name, added up for ${MN[+S.month.slice(5) - 1]}.</p>
-        <ul class="rows">${topPlaces.map((p) => { const c = cat(p.cid); return `<li><div class="crow"><span class="ico" style="background:${tint(c.color, .16)}">${c.emoji}</span><span style="min-width:0"><div class="name">${esc(p.title)}</div><div class="pc">${p.n} time${p.n > 1 ? 's' : ''}</div></span><span class="right"><div class="v num">${money(p.total)}</div></span></div></li>`; }).join('')}</ul>
+        <h2>Monthly spend</h2>
+        <div class="figs"><div><b class="num">${money(Math.round(b.total))}</b><span>${mName}${avg ? `, <i style="color:var(${diff > 0 ? '--bad' : '--good'})">${Math.abs(diff).toFixed(0)}% ${diff > 0 ? 'above' : 'below'} average</i>` : ''}</span></div>
+          <div><b class="num">${money(Math.round(avg))}</b><span>Average month</span></div></div>
+        ${trendChart(months)}
+        <div class="legend" style="margin:8px 0 0"><span><i class="dot Grace"></i>Grace’s share</span><span><i class="dot Paul"></i>Paul’s share</span></div>
       </section>
+      ${bd.total ? `<section class="card"><button class="bcard" data-act="budget">
+        <h2>Budget <span class="chev">${I.right}</span></h2>
+        <div class="bline num"><b>${money(Math.round(bd.spent))}</b> of ${money(bd.total)}</div>${meter(bd.spent, bd.total)}
+        <div class="bnote num">${budgetLeft(S.month, bd)}</div></button></section>` : budgetCard()}
       <section class="card">
         <h2>Running balance</h2>
-        <p class="sub">Above the line, Grace owes Paul. Below it, Paul owes Grace.</p>
+        <p class="sub">${owesText(D.balance)}${Math.abs(D.balance) >= .005 ? ' ' + money(Math.abs(D.balance)) : ''} today.</p>
         ${balanceChart(D.months.filter((m) => D.byMonth[m].count || D.byMonth[m].payments || m === S.month).slice(-6))}
       </section>`;
   }
@@ -1268,6 +1280,8 @@
     const a = el.dataset.act;
     if (a === 'close') return closeSheet();
     if (a === 'tab') { if (S.tab !== el.dataset.tab) { history.replaceState({...(history.state || {}), tab: S.tab, y: window.scrollY}, ''); history.pushState({tab: el.dataset.tab}, ''); } S.tab = el.dataset.tab; S.picking = false; S.picked = new Set(); render(); window.scrollTo(0, 0); return; }
+    if (a === 'itab') { S.itab = el.dataset.v; render(); window.scrollTo(0, 0); return; }
+    if (a === 'allcats') { S.allCats = !S.allCats; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
     if (a === 'budget') return budgetSheet();
     if (a === 'editbudget') return budgetEditor();
     if (a === 'add') return expenseForm(null);

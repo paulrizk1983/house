@@ -355,3 +355,22 @@ button.cash-l:active { background: var(--sunk); }
 .flag { display: flex; align-items: center; gap: 12px; background: var(--surface); border-radius: 16px; padding: 12px 16px; box-shadow: var(--shadow); }
 .flag input { width: 22px; height: 22px; accent-color: var(--cedar); }
 .flag small { display: block; color: var(--muted); font-size: 12px; }
+
+/* insights: calmer layout */
+.figs { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; margin: 10px 0 18px; }
+.figs b { display: block; font-family: var(--display); font-size: 26px; font-weight: 500; letter-spacing: -.02em; line-height: 1.15; }
+.figs span { font-size: 13px; color: var(--muted); } .figs i { font-style: normal; }
+.flat .xrow { padding: 12px 0; } .flat .xrow:first-child { border-top: 0; }
+.plain { list-style: none; margin: 0; padding: 0; }
+.plain li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.plain li:first-child { border-top: 0; }
+.plain small { display: block; color: var(--muted); font-size: 12px; } .plain b { font-weight: 600; }
+.heat table { font-size: 13px; }
+.heat th { padding: 4px 8px 8px; font-size: 12px; }
+.heat td { height: 46px; padding: 0 8px; border: 2px solid transparent; border-radius: 10px; }
+.heat .cat { width: 116px; min-width: 116px; max-width: 116px; }
+.heat td.cat { padding: 0 6px 0 0; } .heat td.cat span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.heat .avg { left: 116px; min-width: 62px; }
+.heat td.cell { background-color: color-mix(in srgb, var(--cedar) var(--f), var(--surface)); }
+.heat td.none { color: var(--muted); opacity: .5; }
+.card > .morecats { display: block; margin: 6px auto 0; }
