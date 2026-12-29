@@ -133,7 +133,7 @@ const ACTIONS = {
       fields.category_id = p.category_id;
     }
     if (p.sub !== undefined) fields.sub = String(p.sub || '').trim();
-    if (p.oneoff !== undefined) fields.oneoff = p.oneoff === 'yes' ? 'yes' : '';
+    if (p.oneoff !== undefined) fields.oneoff = kind_(p.oneoff);
     return {changed: setWhere_('Expenses', (r) => ids.has(r.id) && r.type !== 'payment', fields)};
   },
   setBudgets(p) {
@@ -272,7 +272,7 @@ function cleanExpense_(p) {
   return {
     date, month: p.month || date.slice(0, 7), title: String(p.title).trim(), amount, category_id: p.category_id,
     paid_by: p.paid_by, grace_share: gs, paul_share: ps, type: 'expense', note: p.note || '', sub: String(p.sub || '').trim(),
-    oneoff: p.oneoff === undefined ? undefined : p.oneoff === 'yes' ? 'yes' : '', // monthly budget ignores one-offs
+    oneoff: p.oneoff === undefined ? undefined : kind_(p.oneoff), // '' regular, 'yearly', 'yes' = one-off
   };
 }
 
@@ -287,5 +287,6 @@ function exists_(name, id) {
   return sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().some((r) => String(r[0]) === String(id));
 }
 
+function kind_(v) { return v === 'yes' || v === 'yearly' ? v : ''; }
 function round_(v) { return Math.round((Number(v) || 0) * 100) / 100; }
 function today_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
