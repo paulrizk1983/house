@@ -5,14 +5,14 @@
  */
 
 const SHEETS = {
-  Expenses: ['id', 'date', 'month', 'title', 'amount', 'category_id', 'paid_by', 'grace_share', 'paul_share', 'type', 'note', 'created_by', 'created_at', 'sub'],
-  Categories: ['id', 'name', 'emoji', 'color', 'sort', 'archived'],
+  Expenses: ['id', 'date', 'month', 'title', 'amount', 'category_id', 'paid_by', 'grace_share', 'paul_share', 'type', 'note', 'created_by', 'created_at', 'sub', 'oneoff'],
+  Categories: ['id', 'name', 'emoji', 'color', 'sort', 'archived', 'budget'],
   Rules: ['id', 'match', 'category_id', 'created_at'],
   Settings: ['key', 'value'],
 };
 // Your Google Sheet "Our lovely house — data". Lets this script work from script.google.com too.
 const SHEET_ID = '102IwLdZnlvlh7bnN4YeMBDCjlX2KiZdHcovP9qdqKMU';
-const NUMERIC = new Set(['amount', 'grace_share', 'paul_share', 'sort']);
+const NUMERIC = new Set(['amount', 'grace_share', 'paul_share', 'sort', 'budget']);
 const MAX_FAILS = 10; // wrong PINs allowed per 15 minutes
 
 function doGet(e) {
@@ -133,7 +133,14 @@ const ACTIONS = {
       fields.category_id = p.category_id;
     }
     if (p.sub !== undefined) fields.sub = String(p.sub || '').trim();
+    if (p.oneoff !== undefined) fields.oneoff = p.oneoff === 'yes' ? 'yes' : '';
     return {changed: setWhere_('Expenses', (r) => ids.has(r.id) && r.type !== 'payment', fields)};
+  },
+  setBudgets(p) {
+    // Monthly budget per category
+    const amounts = p.amounts || [];
+    if (amounts.some((v) => !(Number(v) >= 0))) throw new Error('Budgets must be zero or more.');
+    (p.ids || []).forEach((id, i) => { if (exists_('Categories', id)) updateById_('Categories', id, {budget: round_(amounts[i])}); });
   },
   renameSub(p) {
     if (!p.category_id || !p.from) throw new Error('Pick the subcategory to rename.');
@@ -265,6 +272,7 @@ function cleanExpense_(p) {
   return {
     date, month: p.month || date.slice(0, 7), title: String(p.title).trim(), amount, category_id: p.category_id,
     paid_by: p.paid_by, grace_share: gs, paul_share: ps, type: 'expense', note: p.note || '', sub: String(p.sub || '').trim(),
+    oneoff: p.oneoff === undefined ? undefined : p.oneoff === 'yes' ? 'yes' : '', // monthly budget ignores one-offs
   };
 }
 

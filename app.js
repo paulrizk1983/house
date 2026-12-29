@@ -89,7 +89,8 @@
         if (action === 'applyRule' || p.apply) db.expenses.forEach((e) => { if (e.type !== 'payment' && e.title.toLowerCase().includes(rule.match.toLowerCase()) && e.category_id !== rule.category_id) { e.category_id = rule.category_id; n++; } });
         info.changed = n;
       } else if (action === 'deleteRule') db.rules = db.rules.filter((r) => r.id !== p.id);
-      else if (action === 'bulkUpdate') { let n = 0; db.expenses.forEach((e) => { if (p.ids.includes(e.id)) { if (p.category_id) e.category_id = p.category_id; if (p.sub !== undefined) e.sub = p.sub; n++; } }); info.changed = n; }
+      else if (action === 'bulkUpdate') { let n = 0; db.expenses.forEach((e) => { if (p.ids.includes(e.id)) { if (p.category_id) e.category_id = p.category_id; if (p.sub !== undefined) e.sub = p.sub; if (p.oneoff !== undefined) e.oneoff = p.oneoff; n++; } }); info.changed = n; }
+      else if (action === 'setBudgets') p.ids.forEach((cid, i) => { const c = db.categories.find((x) => x.id === cid); if (c) c.budget = p.amounts[i]; });
       else if (action === 'setSub') { let n = 0; db.expenses.forEach((e) => { if (p.ids.includes(e.id)) { e.sub = p.sub; n++; } }); info.changed = n; }
       else if (action === 'renameSub') { let n = 0; db.expenses.forEach((e) => { if (e.category_id === p.category_id && e.sub === p.from) { e.sub = p.to; n++; } }); info.changed = n; }
       if (NEW_ID[action]) { const list = action === 'addCategory' ? db.categories : action === 'addRule' ? db.rules : db.expenses; info.id = list[list.length - 1].id; }
@@ -210,6 +211,109 @@
     return `<section class="card" id="cash"><h2>${title}</h2><p class="sub">Cash out is what each of you paid. Own expenses is each person’s share, whoever paid. Tap a line for the details.</p>${person('Paul')}${person('Grace')}</section>`;
   }
 
+  // ---------- budget ----------
+  // Budgets sit on the categories in the Sheet. One-offs and yearly bills are flagged on the expense and kept out.
+  const isOneoff = (e) => e.oneoff === 'yes';
+  function budgetData(m) {
+    const cats = S.data.categories.filter((c) => !c.archived);
+    const total = cats.reduce((s, c) => s + (+c.budget || 0), 0);
+    const months = D.months.filter((x) => D.byMonth[x].count);
+    const live = {}, once = {}, byCat = {};
+    S.data.expenses.forEach((e) => {
+      if (e.type === 'payment') return;
+      const k = e.month || e.date.slice(0, 7);
+      if (isOneoff(e)) { once[k] = (once[k] || 0) + e.amount; return; }
+      live[k] = (live[k] || 0) + e.amount;
+      const c = byCat[e.category_id] || (byCat[e.category_id] = {all: 0, now: 0});
+      c.all += e.amount; if (k === m) c.now += e.amount;
+    });
+    const n = months.length || 1;
+    const rows = cats.map((c) => { const x = byCat[c.id] || {all: 0, now: 0}; return {c, budget: +c.budget || 0, now: x.now, avg: x.all / n}; })
+      .filter((r) => r.budget || r.now).sort((a, b) => (b.now - b.budget) - (a.now - a.budget));
+    const mean = (o) => months.reduce((s, x) => s + (o[x] || 0), 0) / n;
+    return {total, months, live, once, rows, spent: live[m] || 0, oneoff: once[m] || 0, avgLive: mean(live), avgOnce: mean(once)};
+  }
+  const meter = (v, max) => `<div class="meter"><i class="${v > max + .005 ? 'over' : v > max * .85 ? 'near' : ''}" style="width:${max ? Math.min(100, v / max * 100).toFixed(1) : v ? 100 : 0}%"></i></div>`;
+  function budgetLeft(m, d) {
+    const left = d.total - d.spent;
+    if (left < -.005) return `<b style="color:var(--bad)">${money(-left)} over budget</b>`;
+    const t = todayISO();
+    if (m !== t.slice(0, 7)) return `<b style="color:var(--good)">${money(left)} under budget</b>`;
+    const days = new Date(+t.slice(0, 4), +t.slice(5, 7), 0).getDate() - +t.slice(8, 10) + 1;
+    return `<b style="color:var(--good)">${money(left)} left</b> · ${money(Math.floor(left / days))} a day for ${days} day${days === 1 ? '' : 's'}`;
+  }
+  function budgetCard() {
+    const m = S.month, d = budgetData(m);
+    if (!d.total) return `<section class="card"><h2>Budget</h2><p class="sub">Set a monthly amount per category to see how you’re doing.</p><button class="btn" data-act="editbudget">Set budgets</button></section>`;
+    const over = d.rows.filter((r) => r.budget && r.now > r.budget + .005).slice(0, 3);
+    return `<section class="card" id="budget"><button class="bcard" data-act="budget">
+      <h2>Budget <span class="chev">${I.right}</span></h2>
+      <div class="bline num"><b>${money(d.spent)}</b> of ${money(d.total)}</div>${meter(d.spent, d.total)}
+      <div class="bnote num">${budgetLeft(m, d)}</div>
+      ${over.length ? `<div class="bnote num">Most over: ${over.map((r) => `${r.c.emoji} ${esc(r.c.name)} +${money(Math.round(r.now - r.budget))}`).join(', ')}</div>` : ''}
+      ${d.oneoff ? `<div class="bnote num">One-offs and yearly bills, not counted: ${money(d.oneoff)}</div>` : ''}
+    </button></section>`;
+  }
+  function budgetChart(d, m) {
+    const ms = d.months.slice(-6), W = 340, H = 180, top = 18, bot = 24;
+    const max = Math.max(d.total, ...ms.map((x) => (d.live[x] || 0) + (d.once[x] || 0)), 1), bw = W / (ms.length || 1);
+    const y = (v) => H - bot - v / max * (H - top - bot);
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Monthly living costs and one-offs against the budget">
+      ${ms.map((x, i) => { const a = d.live[x] || 0, t = a + (d.once[x] || 0), px = i * bw + bw * .2, w = bw * .6;
+        return `<g class="hit" data-bm="${x}"><rect x="${i * bw}" y="0" width="${bw}" height="${H}" fill="transparent"/>
+          <rect x="${px}" y="${y(t)}" width="${w}" height="${y(a) - y(t)}" fill="var(--muted)" opacity=".3"/>
+          <rect x="${px}" y="${y(a)}" width="${w}" height="${H - bot - y(a)}" fill="${a > d.total ? 'var(--bad)' : 'var(--cedar)'}"/>
+          <text x="${px + w / 2}" y="${y(t) - 5}" text-anchor="middle">${moneyShort(t)}</text>
+          <text x="${px + w / 2}" y="${H - 7}" text-anchor="middle" class="${x === m ? 'val' : ''}">${mShort(x)}</text></g>`; }).join('')}
+      <line x1="0" x2="${W}" y1="${y(d.total)}" y2="${y(d.total)}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 4"/></svg>`;
+  }
+  function budgetSheet(m0) {
+    let m = m0 || S.month;
+    const sh = openSheet(`${head('Budget')}<div id="b-body"></div>`);
+    sh.classList.add('tall');
+    const draw = () => {
+      const d = budgetData(m), gap = d.avgLive - d.total;
+      const cuts = d.rows.filter((r) => r.budget && r.avg - r.budget >= 1).sort((a, b) => (b.avg - b.budget) - (a.avg - a.budget)).slice(0, 3);
+      const ones = S.data.expenses.filter((e) => e.type !== 'payment' && isOneoff(e) && (e.month || e.date.slice(0, 7)) === m).sort((a, b) => b.amount - a.amount);
+      $('#b-body', sh).innerHTML = `
+        <div class="chips">${d.months.slice().reverse().map((x) => `<button class="chip ${x === m ? 'on' : ''}" data-bm="${x}">${mShort(x)} ${x.slice(2, 4)}</button>`).join('')}</div>
+        <div class="card"><div class="bline num"><b>${money(d.spent)}</b> of ${money(d.total)}</div>${meter(d.spent, d.total)}<div class="bnote num">${budgetLeft(m, d)}</div>
+          ${d.oneoff ? `<div class="bnote num">Plus ${money(d.oneoff)} of one-offs and yearly bills, not counted here</div>` : ''}</div>
+        <div class="card"><h2>Month by month</h2>
+          <div class="legend"><span><i class="dot" style="background:var(--cedar)"></i>Living costs</span><span><i class="dot" style="background:var(--bad)"></i>Over budget</span><span><i class="dot" style="background:var(--muted);opacity:.4"></i>One-offs</span></div>
+          ${budgetChart(d, m)}
+          <p class="sub num" style="margin:10px 0 0">Average month: ${money(Math.round(d.avgLive))} living costs plus ${money(Math.round(d.avgOnce))} one-offs. Living costs average ${money(Math.round(Math.abs(gap)))} ${gap > 0 ? 'above' : 'below'} the budget (dashed line).${cuts.length ? ` Biggest cuts needed from your average: ${cuts.map((r) => `${esc(r.c.name)} −${money(Math.round(r.avg - r.budget))}`).join(', ')}.` : ''}</p></div>
+        <div class="lbl"><span>By category, most over first</span><button class="linkbtn" data-act="editbudget">Edit budgets</button></div>
+        <div class="card" style="padding:4px 16px">${d.rows.map((r) => `<button class="brow" data-act="cat" data-cat="${esc(r.c.id)}" data-m="${m}">
+          <span class="bt"><span class="bn">${r.c.emoji} ${esc(r.c.name)}</span><span class="num"><b>${money(r.now)}</b> of ${money(r.budget)}</span></span>${meter(r.now, r.budget)}
+          <span class="bs num"><span>${r.now > r.budget + .005 ? `<span style="color:var(--bad)">${money(r.now - r.budget)} over</span>` : money(r.budget - r.now) + ' left'}</span><span>average ${money(Math.round(r.avg))}</span></span></button>`).join('')}</div>
+        ${ones.length ? `<div class="lbl"><span>One-offs and yearly bills</span><span class="num">${money(d.oneoff)}</span></div><div class="group">${ones.map(xrow).join('')}</div>` : ''}`;
+    };
+    draw();
+    sh.addEventListener('click', (ev) => { const b = ev.target.closest('[data-bm]'); if (b) { m = b.dataset.bm; draw(); } });
+    sh._snap = () => { const k = m; return () => budgetSheet(k); };
+    return sh;
+  }
+  function budgetEditor() {
+    const d = budgetData(S.month), avg = Object.fromEntries(d.rows.map((r) => [r.c.id, r.avg]));
+    const cats = S.data.categories.filter((c) => !c.archived).sort((a, b) => (+b.budget || 0) - (+a.budget || 0) || (avg[b.id] || 0) - (avg[a.id] || 0));
+    const sh = openSheet(`${head('Edit budgets')}
+      <div class="btotal"><span>Monthly total</span><b class="num" id="b-total"></b></div>
+      <div class="list">${cats.map((c) => `<div><span class="grow">${c.emoji} ${esc(c.name)}<small class="num">average ${money(Math.round(avg[c.id] || 0))}</small></span><input class="bin num" inputmode="decimal" data-cat="${esc(c.id)}" value="${+c.budget || ''}" placeholder="0" aria-label="Budget for ${esc(c.name)}"></div>`).join('')}</div>
+      <div class="err" id="b-err"></div><div class="actions"><button class="btn" id="b-save">Save budgets</button></div>`);
+    sh.classList.add('tall');
+    const ins = [...sh.querySelectorAll('.bin')], val = (i) => +i.value.replace(',', '.');
+    const sum = () => { $('#b-total', sh).textContent = money(ins.reduce((s, i) => s + (val(i) || 0), 0)); };
+    sh.addEventListener('input', sum); sum();
+    $('#b-save', sh).addEventListener('click', async () => {
+      if (ins.some((i) => !(val(i) >= 0))) { $('#b-err', sh).textContent = 'Use numbers only, zero or more.'; return; }
+      const ch = ins.filter((i) => r2(val(i)) !== r2((S.data.categories.find((c) => c.id === i.dataset.cat) || {}).budget));
+      if (ch.length) await mutate('setBudgets', {ids: ch.map((i) => i.dataset.cat), amounts: ch.map((i) => r2(val(i)))});
+      render(); closeSheet(); toast('Budgets saved');
+    });
+    return sh;
+  }
+
   function balanceCard(b) {
     const net = b ? r2(b.net) : 0, bal = D.balance;
     return `<section class="balance">
@@ -246,6 +350,7 @@
         <div class="big num">$${whole.toLocaleString('en-US')}${cents ? `<small>.${pad(cents)}</small>` : ''}</div>
         ${delta}
       </section>
+      ${budgetCard()}
       ${cashCard(b, 'Cash out vs own expenses', [m])}
       <section class="card">
         <h2>Where it went</h2>
@@ -426,6 +531,7 @@
           <div class="stat"><div class="k">${mShort(S.month)} vs average</div><div class="v num" style="color:${b.total > avg ? 'var(--bad)' : 'var(--good)'}">${avg ? (b.total >= avg ? '+' : '−') + Math.abs((b.total - avg) / avg * 100).toFixed(0) + '%' : '—'}</div></div>
         </div>
       </section>
+      ${budgetCard()}
       <section class="card">
         <h2>Categories over time</h2>
         <p class="sub">Highest monthly average first. Darker means more spent. Tap a cell to see those expenses.</p>
@@ -604,6 +710,7 @@
         <div class="field"><label for="f-date">Date</label><input id="f-date" type="date" value="${f.date}"></div>
         <div class="field"><label for="f-note">Note</label><input id="f-note" value="${esc(f.note)}" placeholder="Optional"></div>
       </div>
+      <label class="flag"><input type="checkbox" id="f-one" ${isOneoff(f) ? 'checked' : ''}><span>One-off or yearly bill<small>Kept out of the monthly budget</small></span></label>
       <div class="err" id="f-err"></div>
       <div class="actions">${isNew ? '' : '<button class="btn danger" data-act="delexp">Delete</button>'}<button class="btn" id="f-save">${isNew ? 'Add expense' : 'Save changes'}</button></div>`);
 
@@ -696,7 +803,7 @@
       else if (f.split === 'Paul') { gs = 0; ps = a; }
       else if (f.split === 'Grace') { gs = a; ps = 0; }
       else { gs = r2($('#f-gs', sh).value.replace(',', '.')); ps = r2($('#f-ps', sh).value.replace(',', '.')); if (Math.abs(gs + ps - a) > .011) return err('Grace’s and Paul’s parts must add up to ' + money(a) + '.'); }
-      const payload = {amount: a, title: title.value.trim(), category_id: f.category_id, paid_by: f.paid_by, grace_share: gs, paul_share: ps, date: $('#f-date', sh).value || todayISO(), note: $('#f-note', sh).value.trim(), sub: $('#f-sub', sh).value.trim()};
+      const payload = {amount: a, title: title.value.trim(), category_id: f.category_id, paid_by: f.paid_by, grace_share: gs, paul_share: ps, date: $('#f-date', sh).value || todayISO(), note: $('#f-note', sh).value.trim(), sub: $('#f-sub', sh).value.trim(), oneoff: $('#f-one', sh).checked ? 'yes' : ''};
       if (!isNew) payload.id = e.id;
       const btn = $('#f-save', sh); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
       try {
@@ -943,6 +1050,8 @@
       <div class="lbl"><span>Subcategory</span></div>
       <div class="field"><input id="m-sub" placeholder="e.g. Zanzibar — leave empty for none" autocomplete="off" aria-label="Subcategory"></div>
       <div class="sugg" id="m-subs"></div>
+      <div class="lbl"><span>Monthly budget</span></div>
+      <div class="seg" id="m-one"><button type="button" data-v="" class="on">Keep as is</button><button type="button" data-v="no">Counts</button><button type="button" data-v="yes">One-off</button></div>
       <div class="err" id="m-err"></div>
       <div class="actions"><button class="btn" id="m-go">Apply to ${es.length}</button></div>`);
     sh.classList.add('tall');
@@ -956,16 +1065,19 @@
     const mm = $('#m-more', sh); if (mm) mm.addEventListener('click', () => { $('#m-cats', sh).classList.remove('more-hidden'); mm.remove(); });
     $('#m-cats', sh).addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; target = b.dataset.cat; sh.querySelectorAll('#m-cats button').forEach((x) => x.classList.toggle('on', x === b)); subs(); });
     $('#m-subs', sh).addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) $('#m-sub', sh).value = b.dataset.sub; });
+    let one = '';
+    $('#m-one', sh).addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) { one = b.dataset.v; sh.querySelectorAll('#m-one button').forEach((x) => x.classList.toggle('on', x === b)); } });
     $('#m-go', sh).addEventListener('click', async () => {
       const sub = $('#m-sub', sh).value.trim();
       const payload = {ids, sub};
       if (target) payload.category_id = target;
+      if (one) { payload.oneoff = one === 'yes' ? 'yes' : ''; if (!target && !sub) delete payload.sub; } // only changing the flag: leave subcategories alone
       const btn = $('#m-go', sh); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
       try {
         await mutate('bulkUpdate', payload);
         if (S.stack.length) S.stack[S.stack.length - 1].after = true; // the category reopens on what's left to group
         closeSheet();
-        toast(target ? `${ids.length} moved to ${cat(target).name}${sub ? ' › ' + sub : ''}` : sub ? `${ids.length} grouped under ${sub}` : `Subcategory removed from ${ids.length}`);
+        toast(target ? `${ids.length} moved to ${cat(target).name}${sub ? ' › ' + sub : ''}` : sub ? `${ids.length} grouped under ${sub}` : one ? `${ids.length} ${one === 'yes' ? 'marked as one-off' : 'now in the monthly budget'}` : `Subcategory removed from ${ids.length}`);
         if (done) done();
         render();
       } catch (x) { btn.disabled = false; btn.textContent = `Apply to ${es.length}`; $('#m-err', sh).textContent = x.message; }
@@ -1156,6 +1268,8 @@
     const a = el.dataset.act;
     if (a === 'close') return closeSheet();
     if (a === 'tab') { if (S.tab !== el.dataset.tab) { history.replaceState({...(history.state || {}), tab: S.tab, y: window.scrollY}, ''); history.pushState({tab: el.dataset.tab}, ''); } S.tab = el.dataset.tab; S.picking = false; S.picked = new Set(); render(); window.scrollTo(0, 0); return; }
+    if (a === 'budget') return budgetSheet();
+    if (a === 'editbudget') return budgetEditor();
     if (a === 'add') return expenseForm(null);
     if (a === 'person') return personSheet(el.dataset.p, el.dataset.k, (el.dataset.ms || '').split(',').filter(Boolean));
     if (a === 'addin') return expenseForm(null, el.dataset.cat ? {category_id: el.dataset.cat, sub: el.dataset.sub || ''} : null);
