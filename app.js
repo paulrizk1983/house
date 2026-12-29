@@ -26,12 +26,9 @@
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const r2 = (v) => Math.round((+v || 0) * 100) / 100;
-  const money = (v) => { // always to the cent, never rounded to the dollar
-    const n = r2(v), neg = n < 0, a = Math.abs(n);
-    const s = a.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-    return (neg ? '−' : '') + '$' + s;
-  };
-  const moneyAbs = (v) => money(Math.abs(v)); // exact amount, sign written by the caller
+  // Shown as whole dollars, no decimals or commas. Exact cents stay in the data and in the entry forms.
+  const money = (v) => { const a = Math.round(Math.abs(r2(v))); return (r2(v) < 0 && a ? '−' : '') + '$' + a; };
+  const moneyAbs = (v) => money(Math.abs(v)); // sign written by the caller
   const MN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const mLong = (m) => MN[+m.slice(5) - 1] + ' ' + m.slice(0, 4);
   const mShort = (m) => MN[+m.slice(5) - 1].slice(0, 3);
@@ -153,7 +150,7 @@
   const subsOf = (cid) => { const n = {}; S.data.expenses.forEach((e) => { if (e.category_id === cid && e.sub) n[e.sub] = (n[e.sub] || 0) + 1; }); return Object.entries(n).sort((a, b) => b[1] - a[1]).map(([s, c]) => ({sub: s, n: c})); };
   const catLabel = (e) => esc(e.sub || cat(e.category_id).name);
   const matches = (e, q) => !q || [e.title, cat(e.category_id).name, e.sub || '', e.note || '', e.paid_by, String(e.amount), e.date].some((s) => String(s).toLowerCase().includes(q));
-  const owesText = (net) => (Math.abs(net) < 0.005 ? 'All square' : net > 0 ? 'Grace owes Paul' : 'Paul owes Grace');
+  const owesText = (net) => (Math.abs(net) < .5 ? 'All square' : net > 0 ? 'Grace owes Paul' : 'Paul owes Grace');
 
   // ---------------- icons ----------------
   const I = {
@@ -201,9 +198,9 @@
     const max = Math.max(1, b.grace_paid, b.paul_paid, b.grace_share, b.paul_share);
     const person = (p) => {
       const k = p.toLowerCase(), paid = b[k + '_paid'], share = b[k + '_share'], diff = r2(paid - share);
-      const line = Math.abs(diff) < .005 ? 'Paid exactly their own share' : diff > 0 ? `Paid ${money(diff)} more than ${p === 'Paul' ? 'his' : 'her'} share` : `Paid ${money(-diff)} less than ${p === 'Paul' ? 'his' : 'her'} share`;
+      const line = Math.abs(diff) < .5 ? 'Paid exactly their own share' : diff > 0 ? `Paid ${money(diff)} more than ${p === 'Paul' ? 'his' : 'her'} share` : `Paid ${money(-diff)} less than ${p === 'Paul' ? 'his' : 'her'} share`;
       return `<div class="cash-p">
-        <div class="cash-h"><span class="me ${p}" aria-hidden="true">${p[0]}</span><b>${p}</b><span class="cash-d ${diff > .005 ? 'over' : diff < -.005 ? 'under' : ''}">${line}</span></div>
+        <div class="cash-h"><span class="me ${p}" aria-hidden="true">${p[0]}</span><b>${p}</b><span class="cash-d ${diff > .5 ? 'over' : diff < -.5 ? 'under' : ''}">${line}</span></div>
         <button class="cash-l" data-act="person" data-p="${p}" data-k="paid" ${at}><span>Cash out</span><div class="cash-t"><i class="${p}" style="width:${(paid / max * 100).toFixed(1)}%"></i></div><span class="num">${money(paid)} ›</span></button>
         <button class="cash-l" data-act="person" data-p="${p}" data-k="share" ${at}><span>Own expenses</span><div class="cash-t"><i class="${p} soft" style="width:${(share / max * 100).toFixed(1)}%"></i></div><span class="num">${money(share)} ›</span></button>
       </div>`;
@@ -243,10 +240,10 @@
     const mean = (o) => months.reduce((s, x) => s + (o[x] || 0), 0) / n;
     return {total, months, live, once, rows, yearly: yearly.sort((a, b) => b.amount - a.amount), spent: r2(live[m] || 0), oneoff: once[m] || 0, avgLive: mean(live), avgOnce: mean(once)};
   }
-  const meter = (v, max) => `<div class="meter"><i class="${v > max + .005 ? 'over' : v > max * .85 ? 'near' : ''}" style="width:${max ? Math.min(100, v / max * 100).toFixed(1) : v ? 100 : 0}%"></i></div>`;
+  const meter = (v, max) => `<div class="meter"><i class="${v > max + .5 ? 'over' : v > max * .85 ? 'near' : ''}" style="width:${max ? Math.min(100, v / max * 100).toFixed(1) : v ? 100 : 0}%"></i></div>`;
   function budgetLeft(m, d) {
     const left = d.total - d.spent;
-    if (left < -.005) return `<b style="color:var(--bad)">${money(-left)} over budget</b>`;
+    if (left < -.5) return `<b style="color:var(--bad)">${money(-left)} over budget</b>`;
     const t = todayISO();
     if (m !== t.slice(0, 7)) return `<b style="color:var(--good)">${money(left)} under budget</b>`;
     const days = new Date(+t.slice(0, 4), +t.slice(5, 7), 0).getDate() - +t.slice(8, 10) + 1;
@@ -278,7 +275,7 @@
     let m = m0 || S.month;
     const sh = openSheet(`${head('Budget')}<div id="b-body"></div>`);
     sh.classList.add('tall');
-    const isOver = (r) => r.now > r.budget + .005;
+    const isOver = (r) => r.now > r.budget + .5;
     const draw = () => {
       const d = budgetData(m), gap = d.avgLive - d.total;
       const ones = S.data.expenses.filter((e) => e.type !== 'payment' && kindOf(e) === 'oneoff' && (e.month || e.date.slice(0, 7)) === m).sort((a, b) => b.amount - a.amount);
@@ -328,10 +325,10 @@
     return `<section class="balance">
         <div class="txt">
           <div class="lead">Overall balance</div>
-          <div class="main num ${Math.abs(bal) < .005 ? 'even' : ''}">${owesText(bal)}${Math.abs(bal) >= .005 ? ' ' + money(Math.abs(bal)) : ''}</div>
-          <div class="minor num">${b ? 'This month: ' + (Math.abs(net) < .005 ? 'no change' : (net > 0 ? 'Grace' : 'Paul') + ' fell behind by ' + money(Math.abs(net))) : ''}</div>
+          <div class="main num ${Math.abs(bal) < .5 ? 'even' : ''}">${owesText(bal)}${Math.abs(bal) >= .5 ? ' ' + money(Math.abs(bal)) : ''}</div>
+          <div class="minor num">${b ? 'This month: ' + (Math.abs(net) < .5 ? 'no change' : (net > 0 ? 'Grace' : 'Paul') + ' fell behind by ' + money(Math.abs(net))) : ''}</div>
         </div>
-        ${Math.abs(bal) >= .005 ? '<button class="btn" data-act="settle">Settle up</button>' : ''}
+        ${Math.abs(bal) >= .5 ? '<button class="btn" data-act="settle">Settle up</button>' : ''}
       </section>`;
   }
 
@@ -348,15 +345,15 @@
     let delta = '';
     if (prev && prev.total > 0) {
       const d = (b.total - prev.total) / prev.total * 100;
-      delta = `<div class="delta"><b class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(1)}%</b> vs ${MN[+D.months[i - 1].slice(5) - 1]} (${money(prev.total)}) · ${b.count} expenses</div>`;
+      delta = `<div class="delta"><b class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(0)}%</b> vs ${MN[+D.months[i - 1].slice(5) - 1]} (${money(prev.total)}) · ${b.count} expenses</div>`;
     } else delta = `<div class="delta">${b.count} expenses</div>`;
-    const total = r2(b.total), whole = Math.floor(total), cents = Math.round((total - whole) * 100);
+    const total = r2(b.total);
     return `
       <div class="top">${monthNav()}${meBtn()}</div>
       ${modeSeg()}
       <section class="hero">
         <div class="cap">Spent in ${MN[+m.slice(5) - 1]}</div>
-        <div class="big num">$${whole.toLocaleString('en-US')}<small>.${pad(cents)}</small></div>
+        <div class="big num">${money(total)}</div>
         ${delta}
       </section>
       ${budgetCard()}
@@ -368,7 +365,7 @@
           return `<li><button class="crow" data-act="cat" data-cat="${esc(cid)}">
             <span class="ico" style="background:${tint(c.color, .16)}">${c.emoji}</span>
             <span style="min-width:0"><div class="name">${esc(c.name)}</div><div class="bar"><i style="width:${(v.total / rows[0][1].total * 100).toFixed(1)}%;background:${c.color}"></i></div></span>
-            <span class="right"><div class="v num">${money(v.total)}</div><div class="pc num">${(v.total / b.total * 100).toFixed(1)}%</div></span>
+            <span class="right"><div class="v num">${money(v.total)}</div><div class="pc num">${(v.total / b.total * 100).toFixed(0)}%</div></span>
           </button></li>`;
         }).join('')}</ul>${rows.length > 8 ? `<button class="morecats" data-act="more" data-v="allHome">${S.allHome ? 'Show fewer' : `Show all ${rows.length} categories`}</button>` : ''}` : `<div class="empty"><b>Nothing logged yet</b>Tap + to add the first expense of ${MN[+m.slice(5) - 1]}.</div>`}
       </section>
@@ -546,7 +543,7 @@
     if (view === 'month') return `${top(monthNav())}
       <section class="card">
         <h2>Biggest expenses</h2>
-        <p class="sub">${big.length ? `These ${big.length} make up ${(bigSum / b.total * 100).toFixed(1)}% of ${mName}.` : `Nothing logged in ${mName} yet.`}</p>
+        <p class="sub">${big.length ? `These ${big.length} make up ${(bigSum / b.total * 100).toFixed(0)}% of ${mName}.` : `Nothing logged in ${mName} yet.`}</p>
         <div class="flat">${big.map(xrow).join('')}</div>
       </section>
       ${topPlaces.length ? `<section class="card">
@@ -559,7 +556,7 @@
     return `${top('<h1>Insights</h1>')}
       <section class="card">
         <h2>Monthly spend</h2>
-        <div class="figs"><div><b class="num">${money(b.total)}</b><span>${mName}${avg ? `, <i style="color:var(${diff > 0 ? '--bad' : '--good'})">${Math.abs(diff).toFixed(1)}% ${diff > 0 ? 'above' : 'below'} average</i>` : ''}</span></div>
+        <div class="figs"><div><b class="num">${money(b.total)}</b><span>${mName}${avg ? `, <i style="color:var(${diff > 0 ? '--bad' : '--good'})">${Math.abs(diff).toFixed(0)}% ${diff > 0 ? 'above' : 'below'} average</i>` : ''}</span></div>
           <div><b class="num">${money(avg)}</b><span>Average month</span></div></div>
         ${trendChart(months)}
         <div class="legend" style="margin:8px 0 0"><span><i class="dot Grace"></i>Grace’s share</span><span><i class="dot Paul"></i>Paul’s share</span></div>
@@ -570,7 +567,7 @@
         <div class="bnote num">${budgetLeft(S.month, bd)}</div></button></section>` : budgetCard()}
       <section class="card">
         <h2>Running balance</h2>
-        <p class="sub">${owesText(D.balance)}${Math.abs(D.balance) >= .005 ? ' ' + money(Math.abs(D.balance)) : ''} today.</p>
+        <p class="sub">${owesText(D.balance)}${Math.abs(D.balance) >= .5 ? ' ' + money(Math.abs(D.balance)) : ''} today.</p>
         ${balanceChart(D.months.filter((m) => D.byMonth[m].count || D.byMonth[m].payments || m === S.month).slice(-6))}
       </section>`;
   }
@@ -597,7 +594,7 @@
         <button data-act="refresh"><span class="grow">Refresh now</span></button>
         <button data-act="logout"><span class="grow" style="color:var(--bad)">Sign out of this phone</span></button>
       </div>
-      <div class="sync">Version 12 · ${S.data.expenses.length} records · ${CFG.api === 'mock' ? 'test mode' : 'synced with your Google Sheet'}</div>`;
+      <div class="sync">Version 13 · ${S.data.expenses.length} records · ${CFG.api === 'mock' ? 'test mode' : 'synced with your Google Sheet'}</div>`;
   }
 
   function renderLogin() {
@@ -750,10 +747,10 @@
     const info = () => {
       const a = r2(amt.value.replace(',', '.'));
       let t = '';
-      if (f.split === 'equal' && a) t = money(a / 2) + ' each';
+      if (f.split === 'equal' && a) t = '$' + r2(a / 2) + ' each';
       if (f.split === 'custom') {
         const g = r2($('#f-gs', sh).value.replace(',', '.')), p = r2($('#f-ps', sh).value.replace(',', '.'));
-        t = Math.abs(g + p - a) < .011 ? '' : 'Parts add to ' + money(g + p);
+        t = Math.abs(g + p - a) < .011 ? '' : 'Parts add to $' + r2(g + p);
       }
       $('#f-splitinfo', sh).textContent = t;
     };
